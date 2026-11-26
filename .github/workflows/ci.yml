@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  cpp:
+    name: C++ (TinySolver=${{ matrix.tiny_solver }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        tiny_solver: [false, true]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Download prebuilt OR-Tools C++ SDK
+        if: ${{ matrix.tiny_solver }}
+        env:
+          ORTOOLS_ARCHIVE: or-tools_amd64_ubuntu-24.04_cpp_v9.15.6755.tar.gz
+          ORTOOLS_SHA256: 6f389320672cee00b78aacefb2bde33fef0bb988c3b2735573b9fffd1047fbda
+          ORTOOLS_VERSION: v9.15
+        run: |
+          mkdir -p "${RUNNER_TEMP}/ortools"
+          curl -fsSL -o "${RUNNER_TEMP}/${ORTOOLS_ARCHIVE}" \
+            "https://github.com/google/or-tools/releases/download/${ORTOOLS_VERSION}/${ORTOOLS_ARCHIVE}"
+          echo "${ORTOOLS_SHA256}  ${RUNNER_TEMP}/${ORTOOLS_ARCHIVE}" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${ORTOOLS_ARCHIVE}" --strip-components=1 -C "${RUNNER_TEMP}/ortools"
+
+      - name: Configure CMake
+        env:
+          ENABLE_TINY_SOLVER: ${{ matrix.tiny_solver && 'ON' || 'OFF' }}
+        run: |
+          CMAKE_ARGS=(
+            -S .
+            -B build
+            -DCMAKE_BUILD_TYPE=Release
+            "-DMINIMALLOC_ENABLE_TINY_SOLVER=${ENABLE_TINY_SOLVER}"
+          )
+          if [[ "${ENABLE_TINY_SOLVER}" == "ON" ]]; then
+            CMAKE_ARGS+=("-DCMAKE_PREFIX_PATH=${RUNNER_TEMP}/ortools")
+          fi
+          cmake "${CMAKE_ARGS[@]}"
+
+      - name: Build C++ targets
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Run C++ unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Smoke test CLI executable
+        run: |
+          ./build/minimalloc \
+            --capacity=12 \
+            --input=benchmarks/examples/input.12.csv \
+            --output=build/output.12.csv
+
+  python:
+    name: Python (${{ matrix.python-version }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev]"
+
+      - name: Run ruff, mypy, and pytest
+        run: |
+          ruff format --check python
+          ruff check python
+          mypy python
+          pytest python
