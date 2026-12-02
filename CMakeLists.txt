@@ -13,7 +13,7 @@ if(SKBUILD)
 endif()
 
 # External dependencies
-if(MINIMALLOC_ENABLE_TINY_SOLVER)
+if(MINIMALLOC_ENABLE_TINY_SOLVER AND NOT TARGET ortools::ortools)
   find_package(ortools CONFIG REQUIRED)
 endif()
 if(NOT TARGET absl::statusor)
