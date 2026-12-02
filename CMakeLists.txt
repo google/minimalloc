@@ -13,8 +13,15 @@ if(SKBUILD)
 endif()
 
 # External dependencies
-add_subdirectory(external/abseil-cpp EXCLUDE_FROM_ALL)
-add_subdirectory(external/googletest EXCLUDE_FROM_ALL)
+if(MINIMALLOC_ENABLE_TINY_SOLVER AND NOT TARGET ortools::ortools)
+  find_package(ortools CONFIG REQUIRED)
+endif()
+if(NOT TARGET absl::statusor)
+  add_subdirectory(external/abseil-cpp EXCLUDE_FROM_ALL)
+endif()
+if(NOT TARGET GTest::gtest_main)
+  add_subdirectory(external/googletest EXCLUDE_FROM_ALL)
+endif()
 
 # Core library
 add_library(minimalloc_core STATIC
@@ -33,7 +40,6 @@ target_include_directories(minimalloc_core PUBLIC
 )
 
 if(MINIMALLOC_ENABLE_TINY_SOLVER)
-  find_package(ortools CONFIG REQUIRED)
   target_sources(minimalloc_core PRIVATE src/tiny_solver.cc)
   target_link_libraries(minimalloc_core PUBLIC ortools::ortools)
 endif()
